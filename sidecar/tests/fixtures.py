@@ -2,26 +2,36 @@
 import zipfile
 from pathlib import Path
 
-import pymupdf
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfgen import canvas
 
 
 def pdf(path: Path, text: str) -> Path:
-    doc = pymupdf.open()
-    page = doc.new_page()
-    page.insert_textbox(pymupdf.Rect(50, 50, 550, 800), text, fontsize=12)
-    doc.save(path)
+    """Made with reportlab (BSD). Long text wraps onto lines."""
+    c = canvas.Canvas(str(path))
+    t = c.beginText(50, 790)
+    t.setFont('Helvetica', 12)
+    line = ''
+    for word in text.split():
+        if len(line) + len(word) > 80:
+            t.textLine(line)
+            line = ''
+        line = f'{line} {word}'.strip()
+    t.textLine(line)
+    c.drawText(t)
+    c.save()
     return path
 
 
 def scanned_pdf(path: Path, text: str) -> Path:
     """A PDF whose only page is a picture of text, as "Print to PDF" and scanners make."""
-    src = pymupdf.open()
-    page = src.new_page(width=600, height=200)
-    page.insert_text((30, 100), text, fontsize=28)
-    png = page.get_pixmap(dpi=150).tobytes('png')
-    doc = pymupdf.open()
-    doc.new_page(width=600, height=200).insert_image(pymupdf.Rect(0, 0, 600, 200), stream=png)
-    doc.save(path)
+    from PIL import Image, ImageDraw, ImageFont
+
+    img = Image.new('RGB', (1250, 420), 'white')
+    ImageDraw.Draw(img).text((60, 160), text, fill='black', font=ImageFont.load_default(size=56))
+    c = canvas.Canvas(str(path), pagesize=(600, 200))
+    c.drawImage(ImageReader(img), 0, 0, width=600, height=200)
+    c.save()
     return path
 
 

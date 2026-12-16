@@ -115,13 +115,13 @@ def test_get_rejects_paths(service: SourceService):
 def test_pdf(tmp_path: Path):
     c = convert(fixtures.pdf(tmp_path / 'a.pdf', 'Hierarchical reasoning model'))
     assert 'Hierarchical reasoning model' in c.text
-    assert c.method == 'pymupdf'
+    assert c.method == 'pdfium'
 
 
 def test_scanned_pdf_gets_ocr(tmp_path: Path):
     c = convert(fixtures.scanned_pdf(tmp_path / 'scan.pdf', 'Mapo tofu with Sichuan pepper'))
     assert 'Sichuan' in c.text
-    assert c.method == 'pymupdf+ocr (1 page)'
+    assert c.method == 'pdfium+ocr (1 page)'
 
 
 def test_docx(tmp_path: Path):
@@ -314,3 +314,9 @@ def test_note_frontmatter_is_valid_yaml_with_odd_titles(tmp_path: Path, service:
     assert meta['title'] == 'Q: "why" #1 [draft]'
     head = (tmp_path / job.note).read_text().split('---\n')[1]
     assert yaml.safe_load(head)['title'] == meta['title']
+
+
+def test_pdf_text_rejoins_split_words():
+    from zk_sidecar.sources.convert import clean_pdf_text
+    assert clean_pdf_text('Fig￾ure and In￾\r\nnovation') == 'Figure and Innovation'
+    assert clean_pdf_text('LLM￾based, Jean￾Baptiste') == 'LLM-based, Jean-Baptiste'

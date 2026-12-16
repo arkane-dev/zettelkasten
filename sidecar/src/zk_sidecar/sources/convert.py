@@ -1,11 +1,14 @@
 """Turn an original file into Markdown text for search, summaries and GraphRAG.
 
 Choices from the Phase 0 spike (spike/REPORT.md):
-- PDFs: PyMuPDF. MarkItDown's pdfminer glued words together in 16 of 19 papers.
+- PDFs: pypdfium2 (Google's PDFium, Apache/BSD). MarkItDown's pdfminer glued words together in
+  16 of 19 papers. PyMuPDF was used first but is AGPL. PDFium matched its words to within 0.3%
+  on 20 arXiv papers, and rejoins words split across lines.
 - PDF pages with no text layer: RapidOCR. "Print to PDF" files draw letters as shapes.
 - Web pages: trafilatura keeps the article and drops menus, shop links and footers.
 - Word, Excel, PowerPoint: MarkItDown.
 """
+import re
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -43,21 +46,39 @@ def _ocr():
     return RapidOCR()
 
 
+# PDFium marks a word split across a line break with U+FFFE. Rejoin it ("Fig-ure" → "Figure"),
+# but keep a real hyphen when either side isn't a lowercase letter ("LLM-based", "Jean-Baptiste").
+_SPLIT = re.compile(r'(?<=[a-z])\ufffe\s*(?=[a-z])')
+
+
+def clean_pdf_text(text: str) -> str:
+    text = _SPLIT.sub('', text.replace('\r\n', '\n').replace('\r', '\n'))
+    return re.sub(r'\ufffe\s*', '-', text).replace('\x00', '')
+
+
 def _pdf(path: Path) -> Converted:
-    import pymupdf
+    import pypdfium2 as pdfium
 
     pages, ocr_pages = [], 0
-    with pymupdf.open(path) as doc:
-        title = (doc.metadata or {}).get('title') or ''
-        for page in doc:
-            text = page.get_text()
+    doc = pdfium.PdfDocument(path)
+    try:
+        title = (doc.get_metadata_dict() or {}).get('Title') or ''
+        for i in range(len(doc)):
+            page = doc[i]
+            tp = page.get_textpage()
+            text = clean_pdf_text(tp.get_text_range())
+            tp.close()
             if len(text.split()) < OCR_BELOW_WORDS:
-                result, _ = _ocr()(page.get_pixmap(dpi=200).tobytes('png'))
+                # 200 dpi, as BGR pixels: the layout RapidOCR (OpenCV) expects.
+                image = page.render(scale=200 / 72).to_numpy()
+                result, _ = _ocr()(image)
                 ocr_text = '\n'.join(r[1] for r in (result or []))
                 if len(ocr_text.split()) > len(text.split()):
                     text, ocr_pages = ocr_text, ocr_pages + 1
             pages.append(text.strip())
-    method = f'pymupdf+ocr ({ocr_pages} {"page" if ocr_pages == 1 else "pages"})' if ocr_pages else 'pymupdf'
+    finally:
+        doc.close()
+    method = f'pdfium+ocr ({ocr_pages} {"page" if ocr_pages == 1 else "pages"})' if ocr_pages else 'pdfium'
     return Converted('\n\n'.join(p for p in pages if p), title.strip(), method)
 
 

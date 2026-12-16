@@ -10,7 +10,7 @@ dependencies = [
     "uvicorn>=0.32",
     "pyyaml>=6.0",
     "openai>=2.0",
-    "pymupdf>=1.28",
+    "pypdfium2>=5.0",
     "rapidocr-onnxruntime>=1.4",
     "trafilatura>=2.3",
     "markitdown[docx,xlsx,pptx]>=0.1.8",
@@ -22,7 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 # Typed key ideas for communities. Pulls in PyTorch, several GB.
 entities = ["gliner>=0.2.21"]
-dev = ["pytest>=8", "httpx2>=2.14", "ipykernel>=6.29", "matplotlib>=3.9"]
+dev = ["pytest>=8", "httpx2>=2.14", "ipykernel>=6.29", "matplotlib>=3.9", "reportlab>=4.0"]
 
 [project.scripts]
 zk-sidecar = "zk_sidecar.__main__:main"
