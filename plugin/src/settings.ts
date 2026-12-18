@@ -3,6 +3,8 @@
 export interface ZkSettings {
 	/** Path to the zk-sidecar executable. */
 	sidecarCommand: string;
+	/** openai: any OpenAI-compatible API, Ollama by default. bedrock: Amazon Bedrock. */
+	llmProvider: string;
 	/** Any OpenAI-compatible API. Ollama by default. */
 	llmBaseUrl: string;
 	llmModel: string;
@@ -10,6 +12,9 @@ export interface ZkSettings {
 	/** The model's context window in tokens, as text. */
 	llmContext: string;
 	embedModel: string;
+	/** Bedrock only. Credentials stay in the AWS config: a profile name, or empty for the default chain. */
+	awsRegion: string;
+	awsProfile: string;
 	/** Chromium for SingleFile. Empty means the sidecar finds one. */
 	browserPath: string;
 	/** A Python with ipykernel for code. Empty means the vault's own, in .zk/python. */
@@ -26,11 +31,14 @@ export interface ZkSettings {
 
 export const DEFAULT_SETTINGS: ZkSettings = {
 	sidecarCommand: '',
+	llmProvider: 'openai',
 	llmBaseUrl: 'http://127.0.0.1:11434/v1',
 	llmModel: 'gemma3:27b',
 	llmApiKey: '',
 	llmContext: '8192',
 	embedModel: 'nomic-embed-text',
+	awsRegion: '',
+	awsProfile: '',
 	browserPath: '',
 	pythonPath: '',
 	graphSchedule: '03:00',
@@ -52,6 +60,9 @@ export function mergeSettings(saved: unknown): ZkSettings {
 /** The environment the sidecar reads its settings from. Secrets stay off the command line. */
 export function sidecarEnv(s: ZkSettings): Record<string, string> {
 	return {
+		ZK_LLM_PROVIDER: s.llmProvider,
+		ZK_AWS_REGION: s.awsRegion,
+		ZK_AWS_PROFILE: s.awsProfile,
 		ZK_LLM_BASE_URL: s.llmBaseUrl,
 		ZK_LLM_MODEL: s.llmModel,
 		ZK_LLM_API_KEY: s.llmApiKey,

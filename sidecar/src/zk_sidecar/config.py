@@ -29,12 +29,17 @@ def find_browser() -> str:
 class Config:
     vault: Path
     token: str
+    #: openai: any OpenAI-compatible API, Ollama by default. bedrock: Amazon Bedrock.
+    llm_provider: str = 'openai'
     llm_base_url: str = 'http://127.0.0.1:11434/v1'
     llm_model: str = 'gemma3:27b'
     llm_api_key: str = ''
     #: The model's context window in tokens. Long documents are split to fit it.
     llm_context: int = 8192
     embed_model: str = 'nomic-embed-text'
+    #: Bedrock only. Credentials come from the AWS config: this profile, or the default chain.
+    aws_region: str = ''
+    aws_profile: str = ''
     single_file: str = ''
     browser: str = ''
     #: A Python with ipykernel for code. Empty means the vault's own, in .zk/python.
@@ -65,9 +70,15 @@ class Config:
         schedule = env.get('ZK_GRAPH_SCHEDULE', defaults.graph_schedule)
         from .graph.schedule import parse
         parse(schedule)  # a bad time stops the sidecar here, with a message
+        provider = (env.get('ZK_LLM_PROVIDER') or defaults.llm_provider).lower()
+        if provider not in ('openai', 'bedrock'):
+            raise ValueError('ZK_LLM_PROVIDER must be openai or bedrock')
         return cls(
             vault=vault,
             token=token,
+            llm_provider=provider,
+            aws_region=env.get('ZK_AWS_REGION') or env.get('AWS_REGION') or env.get('AWS_DEFAULT_REGION') or '',
+            aws_profile=env.get('ZK_AWS_PROFILE', ''),
             llm_base_url=env.get('ZK_LLM_BASE_URL') or defaults.llm_base_url,
             llm_model=env.get('ZK_LLM_MODEL') or defaults.llm_model,
             llm_api_key=env.get('ZK_LLM_API_KEY', ''),
@@ -82,11 +93,35 @@ class Config:
             ytdlp=env.get('ZK_YTDLP', ''),
         )
 
+    def complete(self):
+        """The model the summaries, the claim check and the reports use."""
+        if self.llm_provider == 'bedrock':
+            from .bedrock import bedrock_complete
+            return bedrock_complete(self.llm_model, self.aws_region, self.aws_profile)
+        from .summarise import openai_complete
+        return openai_complete(self.llm_base_url, self.llm_model, self.llm_api_key)
+
+    def models(self) -> list[str]:
+        if self.llm_provider == 'bedrock':
+            from .bedrock import bedrock_models
+            return bedrock_models(self.aws_region, self.aws_profile)
+        from .summarise import list_models
+        return list_models(self.llm_base_url, self.llm_api_key)
+
+    def where(self) -> str:
+        """The model API, named for messages."""
+        if self.llm_provider == 'bedrock':
+            return f'Bedrock in {self.aws_region or "no region"}' + (f' (profile {self.aws_profile})' if self.aws_profile else '')
+        return self.llm_base_url
+
     def public(self) -> dict:
         """Settings safe to send back to the plugin. The key is never sent."""
         return {
             'vault': str(self.vault),
+            'llm_provider': self.llm_provider,
             'llm_base_url': self.llm_base_url,
+            'aws_region': self.aws_region,
+            'aws_profile': self.aws_profile,
             'llm_model': self.llm_model,
             'llm_context': self.llm_context,
             'has_api_key': bool(self.llm_api_key),

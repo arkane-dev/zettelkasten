@@ -207,7 +207,6 @@ class ZkSettingTab extends PluginSettingTab {
 	display() {
 		const { containerEl } = this;
 		containerEl.empty();
-		this.changed = false;
 
 		new Setting(containerEl).setName('Sidecar').setHeading();
 		new Setting(containerEl)
@@ -238,6 +237,7 @@ class ZkSettingTab extends PluginSettingTab {
 			.setDesc('Auto uses the GPU when the video-gpu extra is installed, and the CPU otherwise.')
 			.addDropdown((d) => {
 				d.addOptions({ auto: 'Auto', cpu: 'CPU', cuda: 'GPU (CUDA)' }).setValue(this.plugin.settings.whisperDevice || 'auto');
+				d.selectEl.setAttr('aria-label', 'Run speech to text on');
 				d.onChange(async (v) => {
 					this.plugin.settings.whisperDevice = v;
 					this.changed = true;
@@ -252,21 +252,48 @@ class ZkSettingTab extends PluginSettingTab {
 			.addText((t) => this.bind(t, 'graphSchedule', 'off'));
 
 		new Setting(containerEl).setName('Models').setHeading();
+		const bedrock = this.plugin.settings.llmProvider === 'bedrock';
 		new Setting(containerEl)
-			.setName('API base URL')
-			.setDesc('Any OpenAI-compatible API. Ollama runs at http://127.0.0.1:11434/v1.')
-			.addText((t) => this.bind(t, 'llmBaseUrl', DEFAULT_SETTINGS.llmBaseUrl));
-		const model = new Setting(containerEl)
-			.setName('Model')
-			.addText((t) => this.bind(t, 'llmModel', DEFAULT_SETTINGS.llmModel));
-		this.describeModels(model);
-		new Setting(containerEl)
-			.setName('API key')
-			.setDesc('Leave empty for Ollama. Stored as plain text in this vault\'s plugin data.')
-			.addText((t) => {
-				t.inputEl.type = 'password';
-				this.bind(t, 'llmApiKey', '');
+			.setName('Provider')
+			.setDesc('Summaries, the claim check and community reports use this model.')
+			.addDropdown((d) => {
+				d.addOptions({ openai: 'OpenAI-compatible API (Ollama)', bedrock: 'Amazon Bedrock' }).setValue(bedrock ? 'bedrock' : 'openai');
+				d.selectEl.setAttr('aria-label', 'Model provider');
+				d.onChange(async (v) => {
+					this.plugin.settings.llmProvider = v;
+					this.changed = true;
+					await this.plugin.saveSettings();
+					this.display();
+				});
 			});
+		if (bedrock) {
+			new Setting(containerEl)
+				.setName('AWS region')
+				.setDesc('Where the model runs, such as us-east-1.')
+				.addText((t) => this.bind(t, 'awsRegion', 'us-east-1'));
+			new Setting(containerEl)
+				.setName('AWS profile')
+				.setDesc('A profile from your AWS config. Leave empty for the default credentials. The plugin never stores AWS keys.')
+				.addText((t) => this.bind(t, 'awsProfile', 'default'));
+		} else {
+			new Setting(containerEl)
+				.setName('API base URL')
+				.setDesc('Any OpenAI-compatible API. Ollama runs at http://127.0.0.1:11434/v1.')
+				.addText((t) => this.bind(t, 'llmBaseUrl', DEFAULT_SETTINGS.llmBaseUrl));
+		}
+		const model = new Setting(containerEl)
+			.setName(bedrock ? 'Model ID' : 'Model')
+			.addText((t) => this.bind(t, 'llmModel', bedrock ? 'global.anthropic.claude-sonnet-5-5' : DEFAULT_SETTINGS.llmModel));
+		this.describeModels(model);
+		if (!bedrock) {
+			new Setting(containerEl)
+				.setName('API key')
+				.setDesc('Leave empty for Ollama. Stored as plain text in this vault\'s plugin data.')
+				.addText((t) => {
+					t.inputEl.type = 'password';
+					this.bind(t, 'llmApiKey', '');
+				});
+		}
 		new Setting(containerEl)
 			.setName('Context length')
 			.setDesc('The model\'s context window in tokens. Long sources are split to fit it.')
@@ -323,6 +350,7 @@ class ZkSettingTab extends PluginSettingTab {
 	/** Restart the sidecar once the settings close, if anything changed. */
 	hide() {
 		if (this.changed) this.plugin.startSidecar(true);
+		this.changed = false;
 	}
 
 	private bind(t: TextComponent, key: keyof ZkSettings, placeholder: string) {

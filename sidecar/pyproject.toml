@@ -26,7 +26,9 @@ entities = ["gliner>=0.2.21"]
 video = ["faster-whisper>=1.2", "av>=12,<16"]
 # The GPU for speech to text: CUDA 12's cuBLAS and cuDNN for CTranslate2, about 2 GB.
 video-gpu = ["zk-sidecar[video]", "nvidia-cublas-cu12; sys_platform != 'darwin'", "nvidia-cudnn-cu12>=9,<10; sys_platform != 'darwin'"]
-dev = ["pytest>=8", "httpx2>=2.14", "ipykernel>=6.29", "matplotlib>=3.9", "reportlab>=4.0"]
+# Amazon Bedrock as the model provider. Credentials come from the AWS config.
+bedrock = ["anthropic[bedrock]>=2.22", "boto3>=1.40"]
+dev = ["zk-sidecar[bedrock]", "pytest>=8", "httpx2>=2.14", "ipykernel>=6.29", "matplotlib>=3.9", "reportlab>=4.0"]
 
 [project.scripts]
 zk-sidecar = "zk_sidecar.__main__:main"

@@ -120,8 +120,7 @@ def test_models_reports_an_unreachable_api(tmp_path: Path):
 
 
 def test_models_lists_what_the_api_has(tmp_path: Path, monkeypatch):
-    import zk_sidecar.app as app_mod
-    monkeypatch.setattr(app_mod, 'list_models', lambda url, key: ['gemma3:27b', 'qwen3:30b'])
+    monkeypatch.setattr('zk_sidecar.summarise.list_models', lambda url, key: ['gemma3:27b', 'qwen3:30b'])
     app = create_app(Config(vault=tmp_path, token=TOKEN, llm_model='qwen3:30b', graph_schedule='off'))
     body = TestClient(app).get('/models', headers=bearer()).json()
     assert body == {'ok': True, 'error': '', 'models': ['gemma3:27b', 'qwen3:30b'], 'model': 'qwen3:30b', 'found': True}

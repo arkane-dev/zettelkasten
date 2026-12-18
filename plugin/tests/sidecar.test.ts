@@ -196,4 +196,9 @@ describe('settings', () => {
 			ZK_LLM_MODEL: 'gemma3:27b'
 		});
 	});
+	it('passes Bedrock settings but no AWS secrets', () => {
+		const env = sidecarEnv({ ...DEFAULT_SETTINGS, llmProvider: 'bedrock', awsRegion: 'eu-west-1', awsProfile: 'research' });
+		expect(env).toMatchObject({ ZK_LLM_PROVIDER: 'bedrock', ZK_AWS_REGION: 'eu-west-1', ZK_AWS_PROFILE: 'research' });
+		expect(Object.keys(env).filter((k) => /SECRET|ACCESS_KEY/.test(k))).toEqual([]);
+	});
 });

@@ -22,7 +22,7 @@ Version 0.1.1. Tested on Linux with Obsidian 1.14, Ollama and an NVIDIA GPU. mac
 
 ## Privacy
 
-Nothing leaves your machine unless you point it somewhere. Summaries and reports go to the model API in the settings. That's Ollama on your own machine by default. The service listens on 127.0.0.1 only, with a new token each session. Web pages are fetched once, when you save them.
+Nothing leaves your machine unless you point it somewhere. Summaries and reports go to the model API in the settings. That's Ollama on your own machine by default. Amazon Bedrock is the other choice. Then the source text goes to AWS in the region you pick. The service listens on 127.0.0.1 only, with a new token each session. Web pages are fetched once, when you save them.
 
 ## Install
 
@@ -31,6 +31,7 @@ You need:
 - Obsidian 1.5.7 or later, desktop.
 - Python 3.12, [uv](https://docs.astral.sh/uv/), git and make. `make setup` installs Node into the project, so you don't need your own.
 - [Ollama](https://ollama.com) with a model, or any OpenAI-compatible API. The default is `gemma3:27b`. A smaller model works, with weaker summaries.
+- Or Amazon Bedrock, with an AWS account that has model access. Credentials come from your AWS config (`aws configure` or `aws sso login`). The plugin never stores AWS keys.
 - For web pages: Chromium or Chrome. Playwright's copy works too.
 - For video links: [yt-dlp](https://github.com/yt-dlp/yt-dlp#installation). YouTube also needs a JavaScript runtime for yt-dlp, such as Deno. With [ffmpeg](https://ffmpeg.org) on PATH, videos come at up to 1080p. Without it, as the best single file the site offers.
 - For transcripts on the GPU: `uv pip install -e 'sidecar[video-gpu]'`, about 2 GB of CUDA 12 libraries. Without it, speech to text runs on the CPU.
@@ -62,6 +63,14 @@ spike/     Phase 0 experiments. Not part of the build.
 The plugin starts the sidecar when the vault opens. The sidecar takes a free port on 127.0.0.1 and prints a ready line. Every request needs a token that's new each session. The sidecar exits when Obsidian closes, even if Obsidian crashes.
 
 Model settings live in the plugin settings, per vault. Ollama is the default. Any OpenAI-compatible API works. Set the context length to match the model, since Ollama's OpenAI API can't change it per request. Long sources are split to fit.
+
+For Amazon Bedrock, pick it as the provider, then set:
+
+- **AWS region**, such as `us-east-1`. Empty uses the profile's region.
+- **AWS profile** from `~/.aws/config`. Empty uses the default chain: environment variables, the default profile, SSO, or an instance role.
+- **Model ID**, such as `global.anthropic.claude-sonnet-5-5` or `amazon.nova-pro-v1:0`. The field lists the account's text models and inference profiles.
+
+Claude 4.7 and later go through the Anthropic SDK's Bedrock clients. Every other model, older Claude included, goes through Bedrock's Converse API. Set the context length to the model's window, for example 200000 for Claude.
 
 ## Sources
 

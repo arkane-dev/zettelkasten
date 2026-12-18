@@ -19,15 +19,14 @@ from .sources.convert import KINDS, kind_of
 from .sources.service import SourceService
 from .sources.store import SourceStore
 from .sources.video import AUDIO, VIDEO, is_media
-from .summarise import Summariser, list_models, openai_complete
+from .summarise import Summariser
 
 MAX_UPLOAD = 500 * 1024 * 1024
 
 
 def default_service(config: Config) -> SourceService:
     def summariser() -> Summariser:
-        complete = openai_complete(config.llm_base_url, config.llm_model, config.llm_api_key)
-        return Summariser(complete, config.llm_context)
+        return Summariser(config.complete(), config.llm_context)
 
     def take(url: str, out: Path) -> None:
         capture(url, out, config.single_file, config.browser)
@@ -39,7 +38,7 @@ def default_service(config: Config) -> SourceService:
 def default_graph(config: Config) -> GraphService:
     return GraphService(
         config.vault,
-        lambda: openai_complete(config.llm_base_url, config.llm_model, config.llm_api_key),
+        config.complete,
         config.llm_context,
         config.data_dir / 'nltk',
         model=config.llm_model,
@@ -214,9 +213,9 @@ def create_app(config: Config, service: SourceService | None = None, pool: Kerne
     def models():
         """What the model API offers, so the settings can say if the chosen model is missing."""
         try:
-            names = list_models(config.llm_base_url, config.llm_api_key)
+            names = config.models()
         except Exception as e:  # noqa: BLE001  any failure means the API isn't reachable
-            return {'ok': False, 'error': f'{config.llm_base_url} did not answer: {e}', 'models': [],
+            return {'ok': False, 'error': f'{config.where()} did not answer: {e}', 'models': [],
                     'model': config.llm_model, 'found': False}
         return {'ok': True, 'error': '', 'models': names, 'model': config.llm_model,
                 'found': config.llm_model in names}
