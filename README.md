@@ -4,7 +4,7 @@ An Obsidian plugin with a local Python service. It turns files and web pages int
 
 ![The community graph: the top-level groups in a vault of 50 papers, books and recipes, linked where their ideas meet.](docs/images/community-graph.png)
 
-- **Sources:** add a PDF, Word, Excel or PowerPoint file, or a web page. It's saved whole, its text is extracted, and your local model writes a summary. Each source gets a note with a reader and a space for your own notes.
+- **Sources:** add a PDF, Word, Excel or PowerPoint file, a web page, or a video. It's saved whole, its text is extracted, and your local model writes a summary. Each source gets a note with a reader and a space for your own notes.
 - **Code:** code blocks marked `run` run in place through Jupyter kernels, with plots and tables inline. `.ipynb` notebooks open in their own view.
 - **Communities:** GraphRAG-style groups of the ideas across your sources and notes, at two levels. Each group gets a note with a report that links to its sources. Rebuilds keep your notes.
 - **NEONDECK:** a dark Obsidian theme from the same design system as [andrewrkane.com](https://andrewrkane.com). Every colour pair passes WCAG 2.2 AA.
@@ -32,6 +32,8 @@ You need:
 - Python 3.12, [uv](https://docs.astral.sh/uv/), git and make. `make setup` installs Node into the project, so you don't need your own.
 - [Ollama](https://ollama.com) with a model, or any OpenAI-compatible API. The default is `gemma3:27b`. A smaller model works, with weaker summaries.
 - For web pages: Chromium or Chrome. Playwright's copy works too.
+- For video links: [yt-dlp](https://github.com/yt-dlp/yt-dlp#installation). YouTube also needs a JavaScript runtime for yt-dlp, such as Deno. With [ffmpeg](https://ffmpeg.org) on PATH, videos come at up to 1080p. Without it, as the best single file the site offers.
+- For transcripts on the GPU: `uv pip install -e 'sidecar[video-gpu]'`, about 2 GB of CUDA 12 libraries. Without it, speech to text runs on the CPU.
 - For communities: a GPU helps a lot. GLiNER, which names each group's key ideas, needs PyTorch, which is several GB.
 
 ```sh
@@ -78,6 +80,24 @@ Sources/<slug>/
 - The same file or URL twice opens the source you already have.
 - Text: pypdfium2 for PDFs, with OCR on pages that have no text. trafilatura for web pages. MarkItDown for Office files.
 - Summaries are checked. Each claim is tested against the passages of the source that match it best. A contradicted claim is corrected, and one the source doesn't support is dropped. Reference lists and appendices are cut from papers first. On 18 spike documents this cut problem claims from about 6 per run to 2, judged by a second model (`eval/summary_eval.py`). It adds about 25% to the time a summary takes.
+
+## Videos
+
+Add a video file (MP4, WebM, MOV, MKV, M4V, OGV) or audio (MP3, M4A, WAV, OGG, Opus, FLAC), or paste a video link. A YouTube or Vimeo link pasted as a web page is added as a video.
+
+```text
+Sources/<slug>/
+  <Title>.md       the note: the player, the summary, your notes
+  original.mp4     the video, playable in the note
+  transcript.vtt   the transcript with times, as WebVTT
+  content.md       the same words as paragraphs, each starting [mm:ss], for search and the graph
+```
+
+- Links download with yt-dlp, which you install. The plugin doesn't ship it.
+- The transcript is the creator's own subtitles when the site has them. A site's automatic captions aren't used.
+- Otherwise faster-whisper transcribes the speech on your machine, with `large-v3-turbo` by default. On the CPU it runs at about 3.6 times real time on 32 cores, so an hour of talk takes about 17 minutes. On an RTX 5090 a 3.6-minute video took 17 seconds.
+- The summary and its claim check run on the transcript, the same as for any source. The transcript joins the communities.
+- Video files from the file picker, a drop or the vault are copied by path, so big files never load into Obsidian's memory.
 
 ## Code
 

@@ -43,6 +43,11 @@ class Config:
     kernel_idle_minutes: float = 60
     #: When to rebuild the communities each day, HH:MM. Empty or 'off' turns it off.
     graph_schedule: str = '03:00'
+    #: Speech to text for videos: a faster-whisper model, and auto, cpu or cuda.
+    whisper_model: str = 'large-v3-turbo'
+    whisper_device: str = 'auto'
+    #: yt-dlp for video links. Empty means the one on PATH.
+    ytdlp: str = ''
     #: Language data for the phrase extractor, shared by every vault.
     data_dir: Path = Path('~/.cache/zk-sidecar').expanduser()
 
@@ -72,6 +77,9 @@ class Config:
             browser=env.get('ZK_BROWSER') or find_browser(),
             python=env.get('ZK_PYTHON', ''),
             graph_schedule=schedule,
+            whisper_model=env.get('ZK_WHISPER_MODEL') or defaults.whisper_model,
+            whisper_device=env.get('ZK_WHISPER_DEVICE') or defaults.whisper_device,
+            ytdlp=env.get('ZK_YTDLP', ''),
         )
 
     def public(self) -> dict:
@@ -87,4 +95,8 @@ class Config:
             'browser': self.browser,
             'python': self.python,
             'graph_schedule': self.graph_schedule,
+            'whisper_model': self.whisper_model,
+            'whisper_device': self.whisper_device,
+            'ytdlp': self.ytdlp or shutil.which('yt-dlp') or '',
+            'ffmpeg': shutil.which('ffmpeg') or '',
         }

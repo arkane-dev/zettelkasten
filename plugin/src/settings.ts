@@ -16,6 +16,12 @@ export interface ZkSettings {
 	pythonPath: string;
 	/** Rebuild the communities daily at HH:MM, if the vault changed. Empty turns it off. */
 	graphSchedule: string;
+	/** Speech to text for videos: a faster-whisper model name. */
+	whisperModel: string;
+	/** auto, cpu or cuda. */
+	whisperDevice: string;
+	/** yt-dlp for video links. Empty means the one on PATH. */
+	ytdlpPath: string;
 }
 
 export const DEFAULT_SETTINGS: ZkSettings = {
@@ -27,7 +33,10 @@ export const DEFAULT_SETTINGS: ZkSettings = {
 	embedModel: 'nomic-embed-text',
 	browserPath: '',
 	pythonPath: '',
-	graphSchedule: '03:00'
+	graphSchedule: '03:00',
+	whisperModel: 'large-v3-turbo',
+	whisperDevice: 'auto',
+	ytdlpPath: ''
 };
 
 /** Fill gaps from the defaults. Unknown keys from older versions are dropped. */
@@ -50,6 +59,9 @@ export function sidecarEnv(s: ZkSettings): Record<string, string> {
 		ZK_EMBED_MODEL: s.embedModel,
 		ZK_BROWSER: s.browserPath,
 		ZK_PYTHON: s.pythonPath,
-		ZK_GRAPH_SCHEDULE: s.graphSchedule
+		ZK_GRAPH_SCHEDULE: s.graphSchedule,
+		ZK_WHISPER_MODEL: s.whisperModel,
+		ZK_WHISPER_DEVICE: s.whisperDevice,
+		ZK_YTDLP: s.ytdlpPath
 	};
 }

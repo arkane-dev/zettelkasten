@@ -12,6 +12,9 @@ from ..text import strip_references
 from .capture import check_url
 from .convert import Converted, convert, kind_of
 from .store import CONTENT, Source, SourceStore, clean_title
+from . import video as media
+
+TRANSCRIPT = 'transcript.vtt'
 
 PENDING = '_Summary pending._'
 READER_BLOCK = '```zk-reader\n```'
@@ -29,15 +32,22 @@ def sha256(path: Path) -> str:
 
 class SourceService:
     def __init__(self, store: SourceStore, summariser: Callable[[], Summariser], capture: Capture,
-                 now: Callable[[], datetime] = datetime.now):
+                 now: Callable[[], datetime] = datetime.now, whisper_model: str = 'large-v3-turbo',
+                 whisper_device: str = 'auto', ytdlp: str = ''):
         self.store = store
         self.summariser = summariser
         self.capture = capture
         self.now = now
+        self.whisper_model = whisper_model
+        self.whisper_device = whisper_device
+        self.ytdlp = ytdlp
 
     # Adding
 
     def add_file(self, job: Job, name: str, data: bytes) -> None:
+        if media.is_media(name):
+            self.add_media(job, name, data=data)
+            return
         ext = Path(name).suffix.lower()
         digest = hashlib.sha256(data).hexdigest()
         if existing := self.store.find(sha256=digest):
@@ -89,6 +99,96 @@ class SourceService:
         }
         reader = f'Saved from <{url}>\n\n{READER_BLOCK}'
         self._finish_new(job, slug, folder, meta, conv, reader)
+
+    # Videos and audio
+
+    def add_media(self, job: Job, name: str, data: bytes | None = None, path: Path | None = None) -> None:
+        """A video or audio file: from an upload (data) or a file on this machine (path)."""
+        ext = Path(name).suffix.lower()
+        digest = hashlib.sha256(data).hexdigest() if data is not None else sha256(path)
+        if existing := self.store.find(sha256=digest):
+            self._duplicate(job, existing)
+            return
+        title = clean_title(Path(name).stem.replace('_', ' ')) or 'Untitled'
+        slug, folder = self.store.new_folder(title)
+        original = folder / f'original{ext}'
+        if data is not None:
+            original.write_bytes(data)
+        else:
+            job.step = 'copying'
+            shutil.copyfile(path, original)
+        meta = {'type': 'source', 'kind': media.media_kind(name), 'title': title, 'captured': self._today(),
+                'original': original.name, 'sha256': digest}
+        self._finish_media(job, slug, folder, meta, original, None, '')
+
+    def add_video_url(self, job: Job, url: str) -> None:
+        url = check_url(url)
+        if existing := self.store.find(url=url):
+            self._duplicate(job, existing)
+            return
+        with tempfile.TemporaryDirectory(dir=self._tmp_root()) as tmp:
+            got = media.fetch(url, Path(tmp), lambda s: setattr(job, 'step', s), self.ytdlp)
+            info = got.info
+            title = clean_title(info.get('title') or '') or url.split('://', 1)[1].rstrip('/')
+            slug, folder = self.store.new_folder(title)
+            original = folder / f'original{got.path.suffix.lower()}'
+            shutil.move(got.path, original)
+            subs = None
+            if got.subtitles:
+                subs = folder / '.subtitles.vtt'
+                shutil.move(got.subtitles, subs)
+        meta = {'type': 'source', 'kind': media.media_kind(original.name), 'title': title,
+                'url': info.get('webpage_url') or url, 'captured': self._today(), 'original': original.name,
+                'sha256': sha256(original)}
+        if url != meta['url']:
+            meta['link'] = url
+        for key, field in (('channel', 'channel'), ('uploader', 'uploader'), ('license', 'license')):
+            if info.get(field) and not (key == 'uploader' and info.get('channel')):
+                meta[key] = info[field]
+        if d := info.get('upload_date'):
+            meta['published'] = f'{d[:4]}-{d[4:6]}-{d[6:8]}'
+        self._finish_media(job, slug, folder, meta, original, subs, got.sub_lang)
+
+    def _finish_media(self, job: Job, slug: str, folder: Path, meta: dict, original: Path,
+                      subs: Path | None, sub_lang: str) -> None:
+        rel = self.store.rel(original)
+        lines = [f'Saved from <{meta["url"]}>' if meta.get('url') else f'Original: [[{rel}|{original.name}]]', '', f'![[{rel}]]', '',
+                 f'Transcript: [[{self.store.rel(folder / CONTENT)}|text with times]], or `{TRANSCRIPT}` for a player.']
+        cues: list[media.Cue] = []
+        if subs:
+            cues = media.parse_vtt(subs.read_text(encoding='utf-8', errors='replace'))
+            subs.unlink()
+            if cues:
+                meta['transcript'] = f'subtitles from the site ({sub_lang})'
+                meta['language'] = sub_lang
+        # The note first, so it opens while the transcript is made.
+        (folder / CONTENT).write_text('_Transcript pending._\n', encoding='utf-8')
+        src = self.store.new_note(slug, folder, meta, '\n'.join(lines), PENDING)
+        job.note = self.store.rel(src.note)
+        if not cues:
+            job.step = 'transcribing'
+            try:
+                cues, lang, how = media.transcribe(
+                    original, self.whisper_model, self.whisper_device,
+                    lambda f: setattr(job, 'step', f'transcribing ({f:.0%})'))
+            except Exception as e:  # noqa: BLE001 - keep the video, report what failed
+                (folder / CONTENT).write_text(f'_No transcript: {e}_\n', encoding='utf-8')
+                job.warning = f'No transcript: {e}'
+                self.store.update(src, summary=f'_No transcript, so no summary: {e}_')
+                return
+            src = self.store.get(slug)
+            self.store.update(src, meta={'transcript': how, 'language': lang})
+        if not cues:
+            job.warning = 'No speech found, so there is no transcript or summary.'
+            (folder / CONTENT).write_text('_No speech found._\n', encoding='utf-8')
+            self.store.update(self.store.get(slug), summary='_No speech found._')
+            return
+        (folder / TRANSCRIPT).write_text(media.to_vtt(cues), encoding='utf-8')
+        text = media.paragraphs(cues)
+        (folder / CONTENT).write_text(text + '\n', encoding='utf-8')
+        src = self.store.get(slug)
+        self.store.update(src, meta={'duration': round(media.duration({}, cues))})
+        self._summarise(job, self.store.get(slug), text)
 
     # Changing
 

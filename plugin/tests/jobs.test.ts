@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Job, follow, isSourceFile, outcome, progress } from '../src/jobs';
+import { Job, follow, isMediaFile, isSourceFile, isVideoLink, outcome, progress } from '../src/jobs';
 import { originalFrom, slugFromNotePath, snapshotDoc } from '../src/notes';
 
 const job = (over: Partial<Job> = {}): Job => ({
@@ -49,6 +49,17 @@ describe('jobs', () => {
 		expect(isSourceFile('Paper.PDF')).toBe(true);
 		expect(isSourceFile('run.exe')).toBe(false);
 		expect(isSourceFile('pdf')).toBe(false);
+		expect(isSourceFile('talk.MP4')).toBe(true);
+		expect(isMediaFile('talk.m4a')).toBe(true);
+		expect(isMediaFile('paper.pdf')).toBe(false);
+	});
+
+	it('knows video links', () => {
+		expect(isVideoLink('https://www.youtube.com/watch?v=abc')).toBe(true);
+		expect(isVideoLink('https://youtu.be/abc')).toBe(true);
+		expect(isVideoLink('https://example.com/files/talk.webm?dl=1')).toBe(true);
+		expect(isVideoLink('https://example.com/post')).toBe(false);
+		expect(isVideoLink('https://notyoutube.com/x')).toBe(false);
 	});
 
 	it('describes progress and outcomes', () => {

@@ -18,6 +18,7 @@ from .sources.capture import capture, check_url
 from .sources.convert import KINDS, kind_of
 from .sources.service import SourceService
 from .sources.store import SourceStore
+from .sources.video import AUDIO, VIDEO, is_media
 from .summarise import Summariser, list_models, openai_complete
 
 MAX_UPLOAD = 500 * 1024 * 1024
@@ -31,7 +32,8 @@ def default_service(config: Config) -> SourceService:
     def take(url: str, out: Path) -> None:
         capture(url, out, config.single_file, config.browser)
 
-    return SourceService(SourceStore(config.vault), summariser, take)
+    return SourceService(SourceStore(config.vault), summariser, take, whisper_model=config.whisper_model,
+                         whisper_device=config.whisper_device, ytdlp=config.ytdlp)
 
 
 def default_graph(config: Config) -> GraphService:
@@ -46,6 +48,10 @@ def default_graph(config: Config) -> GraphService:
 
 class RebuildIn(BaseModel):
     force: bool = False
+
+
+class PathIn(BaseModel):
+    path: str
 
 
 class UrlIn(BaseModel):
@@ -107,7 +113,7 @@ def create_app(config: Config, service: SourceService | None = None, pool: Kerne
 
     @app.get('/config')
     def get_config():
-        return {**config.public(), 'file_types': sorted(KINDS)}
+        return {**config.public(), 'file_types': sorted(KINDS), 'media_types': sorted(VIDEO | AUDIO)}
 
     @app.get('/jobs/{job_id}')
     def get_job(job_id: str):
@@ -123,14 +129,32 @@ def create_app(config: Config, service: SourceService | None = None, pool: Kerne
     @app.post('/sources/file', status_code=202)
     async def add_file(request: Request, name: str = Query(..., min_length=1)):
         name = Path(name).name
-        if not kind_of(name):
-            raise HTTPException(400, f'Unsupported file type. Use one of: {", ".join(sorted(KINDS))}')
+        if not kind_of(name) and not is_media(name):
+            raise HTTPException(400, f'Unsupported file type. Use one of: {", ".join(sorted(KINDS) + sorted(VIDEO | AUDIO))}')
         data = await request.body()
         if not data:
             raise HTTPException(400, 'The file is empty.')
         if len(data) > MAX_UPLOAD:
             raise HTTPException(413, 'The file is larger than 500 MB.')
         return jobs.submit('add-file', lambda job: sources.add_file(job, name, data)).public()
+
+    @app.post('/sources/path', status_code=202)
+    def add_path(body: PathIn):
+        """A video or audio file on this machine, copied without passing through the plugin."""
+        path = Path(body.path).expanduser()
+        if not path.is_absolute() or not path.is_file():
+            raise HTTPException(400, 'No file at that path.')
+        if not is_media(path.name):
+            raise HTTPException(400, 'Only video and audio files are added by path.')
+        return jobs.submit('add-file', lambda job: sources.add_media(job, path.name, path=path)).public()
+
+    @app.post('/sources/video', status_code=202)
+    def add_video(body: UrlIn):
+        try:
+            url = check_url(body.url)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return jobs.submit('add-video', lambda job: sources.add_video_url(job, url)).public()
 
     @app.post('/sources/url', status_code=202)
     def add_url(body: UrlIn):

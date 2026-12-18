@@ -1,13 +1,28 @@
 // Adding sources: a modal for URLs and files, plus commands and the file menu.
 
-import { App, Modal, Notice, Setting, TFile } from 'obsidian';
+import { App, FileSystemAdapter, Modal, Notice, Setting, TFile } from 'obsidian';
 import type Zettelkasten from './main';
-import { FILE_TYPES, Job, follow, isSourceFile, outcome, progress } from './jobs';
+import { FILE_TYPES, MEDIA_TYPES, Job, follow, isMediaFile, isSourceFile, isVideoLink, outcome, progress } from './jobs';
 import { slugFromNotePath } from './notes';
 
 export interface Upload {
 	name: string;
-	data: ArrayBuffer;
+	data?: ArrayBuffer;
+	/** A file on this machine. Videos go by path, so a big one never sits in memory here. */
+	path?: string;
+}
+
+/** Where a picked or dropped file is on disk, if Electron says. */
+export function pathOf(file: File): string {
+	try {
+		// eslint-disable-next-line @typescript-eslint/no-require-imports
+		const electron = (window as unknown as { require?: (m: string) => { webUtils?: { getPathForFile(f: File): string } } }).require?.('electron');
+		const p = electron?.webUtils?.getPathForFile(file);
+		if (p) return p;
+	} catch {
+		// not Electron, or an older one
+	}
+	return (file as File & { path?: string }).path ?? '';
 }
 
 export class Ingest {
@@ -21,14 +36,32 @@ export class Ingest {
 		this.run(url, () => this.plugin.sidecar.post<Job>('/sources/url', { url }), true);
 	}
 
+	/** A video link: downloaded with yt-dlp, then transcribed and summarised. */
+	addVideo(url: string) {
+		this.run(url, () => this.plugin.sidecar.post<Job>('/sources/video', { url }), true);
+	}
+
 	addFiles(files: Upload[]) {
 		files.forEach((f, i) =>
 			this.run(
 				f.name,
-				() => this.plugin.sidecar.post<Job>(`/sources/file?name=${encodeURIComponent(f.name)}`, f.data, 'application/octet-stream'),
+				() =>
+					f.path && isMediaFile(f.name)
+						? this.plugin.sidecar.post<Job>('/sources/path', { path: f.path })
+						: this.plugin.sidecar.post<Job>(`/sources/file?name=${encodeURIComponent(f.name)}`, f.data, 'application/octet-stream'),
 				i === 0
 			)
 		);
+	}
+
+	/** A file in the vault, by path when it's a video. */
+	async addVaultFile(file: TFile) {
+		const adapter = this.app.vault.adapter;
+		if (isMediaFile(file.name) && adapter instanceof FileSystemAdapter) {
+			this.addFiles([{ name: file.name, path: adapter.getFullPath(file.path) }]);
+		} else {
+			this.addFiles([{ name: file.name, data: await this.app.vault.readBinary(file) }]);
+		}
 	}
 
 	recapture(slug: string) {
@@ -83,6 +116,7 @@ export class Ingest {
 
 export class AddSourceModal extends Modal {
 	private url = '';
+	private video = '';
 
 	constructor(app: App, private ingest: Ingest) {
 		super(app);
@@ -106,14 +140,27 @@ export class AddSourceModal extends Modal {
 			})
 			.addButton((b) => b.setButtonText('Save page').setCta().onClick(() => this.submitUrl()));
 
+		new Setting(contentEl)
+			.setName('Video')
+			.setDesc('A link to a video, downloaded with yt-dlp. The speech becomes a transcript with times, then a summary.')
+			.addText((t) => {
+				t.setPlaceholder('https://…').onChange((v) => (this.video = v.trim()));
+				t.inputEl.type = 'url';
+				t.inputEl.setAttr('aria-label', 'Video address');
+				t.inputEl.addEventListener('keydown', (e) => {
+					if (e.key === 'Enter') this.submitVideo();
+				});
+			})
+			.addButton((b) => b.setButtonText('Add video').onClick(() => this.submitVideo()));
+
 		const picker = contentEl.createEl('input', {
-			attr: { type: 'file', multiple: '', accept: FILE_TYPES.map((t) => `.${t}`).join(','), hidden: '' }
+			attr: { type: 'file', multiple: '', accept: [...FILE_TYPES, ...MEDIA_TYPES].map((t) => `.${t}`).join(','), hidden: '' }
 		});
 		picker.addEventListener('change', () => this.submitFiles(Array.from(picker.files ?? [])));
 
 		new Setting(contentEl)
 			.setName('Files')
-			.setDesc(FILE_TYPES.map((t) => t.toUpperCase()).join(', '))
+			.setDesc(`${FILE_TYPES.map((t) => t.toUpperCase()).join(', ')}. Video and audio: ${MEDIA_TYPES.map((t) => t.toUpperCase()).join(', ')}.`)
 			.addButton((b) => b.setButtonText('Choose files…').onClick(() => picker.click()));
 
 		const drop = contentEl.createDiv({ cls: 'zk-drop', text: 'Or drop files here' });
@@ -139,7 +186,22 @@ export class AddSourceModal extends Modal {
 			return;
 		}
 		this.close();
-		this.ingest.addUrl(this.url);
+		// A YouTube link saved as a page would keep the player, not the talk.
+		if (isVideoLink(this.url)) {
+			new Notice('That link is a video, so it is added as one.');
+			this.ingest.addVideo(this.url);
+		} else {
+			this.ingest.addUrl(this.url);
+		}
+	}
+
+	private submitVideo() {
+		if (!/^https?:\/\/\S+$/i.test(this.video)) {
+			new Notice('Enter a video address that starts with http:// or https://.');
+			return;
+		}
+		this.close();
+		this.ingest.addVideo(this.video);
 	}
 
 	private async submitFiles(files: File[]) {
@@ -148,6 +210,13 @@ export class AddSourceModal extends Modal {
 		if (skipped) new Notice(`Skipped ${skipped} file${skipped > 1 ? 's' : ''} of a type sources don't support.`);
 		if (!ok.length) return;
 		this.close();
-		this.ingest.addFiles(await Promise.all(ok.map(async (f) => ({ name: f.name, data: await f.arrayBuffer() }))));
+		this.ingest.addFiles(
+			await Promise.all(
+				ok.map(async (f) => {
+					const path = isMediaFile(f.name) ? pathOf(f) : '';
+					return path ? { name: f.name, path } : { name: f.name, data: await f.arrayBuffer() };
+				})
+			)
+		);
 	}
 }

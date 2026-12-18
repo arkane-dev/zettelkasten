@@ -22,6 +22,10 @@ dependencies = [
 [project.optional-dependencies]
 # Typed key ideas for communities. Pulls in PyTorch, several GB.
 entities = ["gliner>=0.2.21"]
+# Speech to text for videos and audio, on the CPU. faster-whisper 1.2 breaks on PyAV 16 and later.
+video = ["faster-whisper>=1.2", "av>=12,<16"]
+# The GPU for speech to text: CUDA 12's cuBLAS and cuDNN for CTranslate2, about 2 GB.
+video-gpu = ["zk-sidecar[video]", "nvidia-cublas-cu12; sys_platform != 'darwin'", "nvidia-cudnn-cu12>=9,<10; sys_platform != 'darwin'"]
 dev = ["pytest>=8", "httpx2>=2.14", "ipykernel>=6.29", "matplotlib>=3.9", "reportlab>=4.0"]
 
 [project.scripts]

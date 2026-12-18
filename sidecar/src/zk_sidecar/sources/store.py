@@ -117,7 +117,7 @@ class SourceStore:
         for s in self.all():
             if sha256 and s.meta.get('sha256') == sha256:
                 return s
-            if url and s.meta.get('url') == url:
+            if url and url in (s.meta.get('url'), s.meta.get('link')):
                 return s
         return None
 

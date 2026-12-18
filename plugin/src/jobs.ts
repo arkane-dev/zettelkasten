@@ -2,7 +2,7 @@
 
 export interface Job {
 	id: string;
-	action: 'add-file' | 'add-url' | 'recapture' | 'summarise' | 'rebuild-graph';
+	action: 'add-file' | 'add-url' | 'add-video' | 'recapture' | 'summarise' | 'rebuild-graph';
 	state: 'queued' | 'working' | 'done' | 'error';
 	step: string;
 	note: string | null;
@@ -13,16 +13,34 @@ export interface Job {
 }
 
 export const FILE_TYPES = ['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'md', 'txt'];
+/** Video and audio: transcribed, then summarised like any source. */
+export const MEDIA_TYPES = ['mp4', 'webm', 'mov', 'mkv', 'm4v', 'ogv', 'mp3', 'm4a', 'wav', 'ogg', 'opus', 'flac'];
+
+const ext = (name: string) => (name.includes('.') ? (name.split('.').pop()?.toLowerCase() ?? '') : '');
 
 export function isSourceFile(name: string): boolean {
-	const ext = name.split('.').pop()?.toLowerCase() ?? '';
-	return name.includes('.') && FILE_TYPES.includes(ext);
+	return FILE_TYPES.includes(ext(name)) || MEDIA_TYPES.includes(ext(name));
+}
+
+export function isMediaFile(name: string): boolean {
+	return MEDIA_TYPES.includes(ext(name));
+}
+
+/** Links that are videos rather than pages to save. The sidecar's list is the same. */
+const VIDEO_HOSTS = /^https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|twitch\.tv|ted\.com|bilibili\.com|archive\.org)\//i;
+
+export function isVideoLink(url: string): boolean {
+	return VIDEO_HOSTS.test(url) || MEDIA_TYPES.includes(ext(url.split(/[?#]/)[0].split('/').pop() ?? ''));
 }
 
 const STEPS: Record<string, string> = {
 	capturing: 'saving the page',
 	converting: 'reading the text',
-	summarising: 'writing the summary'
+	summarising: 'writing the summary',
+	'reading the link': 'reading the link',
+	downloading: 'downloading the video',
+	copying: 'copying the file',
+	transcribing: 'transcribing the speech'
 };
 
 /** Known steps get a friendlier name. Others, like "writing reports (3 of 85)", show as they are. */
@@ -37,7 +55,7 @@ export function outcome(label: string, job: Job): { text: string; ok: boolean } 
 	if (job.unchanged && job.action === 'rebuild-graph') return { text: `${label} are up to date. Nothing changed since the last build.`, ok: true };
 	if (job.unchanged) return { text: `${label} hasn't changed since the last capture.`, ok: true };
 	if (job.warning) return { text: `${label}: ${job.warning}`, ok: false };
-	const done = { 'add-file': 'added', 'add-url': 'saved', recapture: 'captured again', summarise: 'summarised', 'rebuild-graph': 'rebuilt' };
+	const done = { 'add-file': 'added', 'add-url': 'saved', 'add-video': 'added', recapture: 'captured again', summarise: 'summarised', 'rebuild-graph': 'rebuilt' };
 	return { text: `${label} ${done[job.action]}.`, ok: true };
 }
 

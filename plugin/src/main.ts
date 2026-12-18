@@ -97,7 +97,7 @@ export default class Zettelkasten extends Plugin {
 					item
 						.setTitle('Add as a source')
 						.setIcon('book-plus')
-						.onClick(async () => this.ingest.addFiles([{ name: file.name, data: await this.app.vault.readBinary(file) }]))
+						.onClick(() => this.ingest.addVaultFile(file))
 				);
 			})
 		);
@@ -224,6 +224,27 @@ class ZkSettingTab extends PluginSettingTab {
 			.setDesc('A Python with ipykernel. Leave empty to use this vault\'s own, made in .zk/python on the first run.')
 			.addText((t) => this.bind(t, 'pythonPath', 'vault Python'));
 
+		new Setting(containerEl).setName('Videos').setHeading();
+		const ytdlp = new Setting(containerEl)
+			.setName('yt-dlp')
+			.addText((t) => this.bind(t, 'ytdlpPath', 'on PATH'));
+		this.describeVideoTools(ytdlp);
+		new Setting(containerEl)
+			.setName('Speech to text model')
+			.setDesc('A faster-whisper model. large-v3-turbo is accurate and quick. small and base are quicker on the CPU.')
+			.addText((t) => this.bind(t, 'whisperModel', DEFAULT_SETTINGS.whisperModel));
+		new Setting(containerEl)
+			.setName('Run speech to text on')
+			.setDesc('Auto uses the GPU when the video-gpu extra is installed, and the CPU otherwise.')
+			.addDropdown((d) => {
+				d.addOptions({ auto: 'Auto', cpu: 'CPU', cuda: 'GPU (CUDA)' }).setValue(this.plugin.settings.whisperDevice || 'auto');
+				d.onChange(async (v) => {
+					this.plugin.settings.whisperDevice = v;
+					this.changed = true;
+					await this.plugin.saveSettings();
+				});
+			});
+
 		new Setting(containerEl).setName('Communities').setHeading();
 		new Setting(containerEl)
 			.setName('Rebuild daily at')
@@ -274,6 +295,28 @@ class ZkSettingTab extends PluginSettingTab {
 			setting.setDesc(desc);
 		} catch (e) {
 			setting.setDesc(`Start the sidecar to check the models. ${(e as Error).message}`);
+		}
+	}
+
+	/** Say whether yt-dlp and ffmpeg were found. */
+	private async describeVideoTools(setting: Setting) {
+		const base = 'Downloads video links. You install it: the plugin doesn\'t ship it. ';
+		try {
+			const c = await this.plugin.sidecar.get<{ ytdlp: string; ffmpeg: string }>('/config');
+			setting.setDesc(
+				createFragment((f) => {
+					f.appendText(base);
+					if (c.ytdlp) f.appendText(`Found: ${c.ytdlp}. `);
+					else {
+						f.createSpan({ cls: 'zk-error', text: 'Not found. ' });
+						f.createEl('a', { text: 'Install yt-dlp', href: 'https://github.com/yt-dlp/yt-dlp#installation' });
+						f.appendText('. ');
+					}
+					f.appendText(c.ffmpeg ? 'ffmpeg found: videos up to 1080p.' : 'No ffmpeg: videos come as the best single file, often 360p. The transcript is the same.');
+				})
+			);
+		} catch {
+			setting.setDesc(base + 'Start the sidecar to check for it.');
 		}
 	}
 
