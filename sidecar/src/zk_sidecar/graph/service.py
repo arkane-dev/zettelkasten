@@ -19,11 +19,11 @@ from pathlib import Path
 from ..jobs import Job
 from ..summarise import Complete
 from . import notes
-from .build import cluster, noun_graph, prune
+from cyberpunk_shared.phrases.build import cluster, noun_graph, prune
 from .chunks import chunk
 from .corpus import collect
-from .extract import Entities, NounPhrases, gliner_available
-from .match import REPORT_KEEP, jaccard, match, new_id
+from cyberpunk_shared.phrases.extract import Entities, NounPhrases, gliner_available
+from cyberpunk_shared.phrases.match import REPORT_KEEP, jaccard, match, new_id
 from .reports import budget, build_context, write_report
 from .store import GraphStore
 

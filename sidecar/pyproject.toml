@@ -17,6 +17,7 @@ dependencies = [
     "jupyter_client>=8.6",
     "textblob>=0.19",
     "graspologic-native>=1.2",
+    "cyberpunk-shared",
 ]
 
 [project.optional-dependencies]
@@ -29,6 +30,11 @@ video-gpu = ["zk-sidecar[video]", "nvidia-cublas-cu12; sys_platform != 'darwin'"
 # Amazon Bedrock as the model provider. Credentials come from the AWS config.
 bedrock = ["anthropic[bedrock]>=2.22", "boto3>=1.40"]
 dev = ["zk-sidecar[bedrock]", "pytest>=8", "httpx2>=2.14", "ipykernel>=6.29", "matplotlib>=3.9", "reportlab>=4.0"]
+
+[tool.uv.sources]
+# Shared with Construct Lab, from the NEONDECK repo. make setup installs a sharable_assets
+# checked out next to this repo over it, editable. Move rev forward when the shared code changes.
+cyberpunk-shared = { git = "https://github.com/arkane-dev/neondeck", subdirectory = "python", rev = "86ca561d96a2892c70c871cb731022876dc3491d" }
 
 [project.scripts]
 zk-sidecar = "zk_sidecar.__main__:main"

@@ -7,6 +7,8 @@ setup:          ## venv with node, SingleFile, the sidecar (editable, with GLiNE
 	test -d $(VENV) || uv venv -q --python 3.12 $(VENV)
 	test -x $(VENV)/bin/node || { uv pip install -q --python $(VENV) nodeenv && $(VENV)/bin/nodeenv -p --node=lts -q; }
 	uv pip install -q --python $(VENV) -e 'sidecar[dev,entities,video,bedrock]'
+	# The shared Python package: a local checkout of sharable_assets wins, so its changes show at once.
+	test ! -d ../sharable_assets/python || uv pip install -q --python $(VENV) -e ../sharable_assets/python
 	npm install -g --silent single-file-cli@2.18.5
 	cd plugin && npm ci
 

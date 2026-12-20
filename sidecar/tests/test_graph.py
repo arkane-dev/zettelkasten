@@ -9,11 +9,11 @@ from fastapi.testclient import TestClient
 from zk_sidecar.app import create_app
 from zk_sidecar.config import Config
 from zk_sidecar.graph import notes
-from zk_sidecar.graph.build import Graph, cluster, noun_graph, percentile, prune
+from cyberpunk_shared.phrases.build import Graph, cluster, noun_graph, percentile, prune
 from zk_sidecar.graph.chunks import CHUNK_TOKENS, chunk
 from zk_sidecar.graph.corpus import Doc, clean, collect, notes_section, strip_references
-from zk_sidecar.graph.extract import NounPhrases
-from zk_sidecar.graph.match import jaccard, match
+from cyberpunk_shared.phrases.extract import NounPhrases
+from cyberpunk_shared.phrases.match import jaccard, match
 from zk_sidecar.graph.reports import build_context, parse
 from zk_sidecar.graph.schedule import Scheduler, due, parse as parse_schedule
 from zk_sidecar.graph.service import GraphService

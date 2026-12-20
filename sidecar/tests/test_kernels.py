@@ -10,7 +10,8 @@ from fastapi.testclient import TestClient
 from zk_sidecar.app import create_app
 from zk_sidecar.config import Config
 from zk_sidecar.kernels.env import KERNEL, VaultPython
-from zk_sidecar.kernels.pool import CUT, MAX_STREAM, KernelError, KernelPool, Run
+from cyberpunk_shared.kernels import CUT, MAX_STREAM, Run
+from zk_sidecar.kernels.pool import KernelError, KernelPool
 
 pytest.importorskip('ipykernel')
 

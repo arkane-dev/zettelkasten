@@ -4,13 +4,13 @@ It lives in `.zk/python`. uv makes it on the first run, with ipykernel and pip, 
 A kernel spec for it goes in `.zk/kernels/zk-python`. A Python set in the settings replaces it.
 """
 import json
-import os
-import shutil
 import subprocess
 import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
+
+from cyberpunk_shared.kernels import find_uv, venv_python
 
 KERNEL = 'zk-python'
 SETUP_TIMEOUT = 600
@@ -18,17 +18,6 @@ SETUP_TIMEOUT = 600
 
 class EnvError(RuntimeError):
     pass
-
-
-def find_uv() -> str:
-    for path in (shutil.which('uv'), '~/.local/bin/uv', '~/.cargo/bin/uv'):
-        if path and Path(path).expanduser().is_file():
-            return str(Path(path).expanduser())
-    return ''
-
-
-def venv_python(venv: Path) -> Path:
-    return venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
 
 
 class VaultPython:
