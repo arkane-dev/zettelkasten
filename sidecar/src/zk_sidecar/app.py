@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import __version__
 from .config import Config
@@ -15,7 +15,9 @@ from .jobs import Jobs
 from .kernels.env import VaultPython
 from .kernels.pool import KernelError, KernelPool
 from .sources.capture import capture, check_url
+from .sources import lookup
 from .sources.convert import KINDS, kind_of
+from .sources.parts import PartError, Spec, original, outline, page_count
 from .sources.service import SourceService
 from .sources.store import SourceStore
 from .sources.video import AUDIO, VIDEO, is_media
@@ -63,6 +65,29 @@ class RunIn(BaseModel):
     code: str
     kernel: str = ''
     language: str = ''
+
+
+class PartIn(BaseModel):
+    title: str = Field('', max_length=300)
+    pages: tuple[int, int] | None = None
+    ref: str = Field('', max_length=40)
+    text: str = Field('', max_length=200_000)
+    at: str = Field('', max_length=80)
+
+
+class PartsIn(BaseModel):
+    parts: list[PartIn] = Field(..., min_length=1, max_length=500)
+
+
+class WorkIn(BaseModel):
+    title: str = Field(..., min_length=1, max_length=500)
+    kind: str = Field('book', pattern='^(book|article|other)$')
+    authors: list[str] = Field(default_factory=list, max_length=50)
+    year: str = Field('', max_length=10)
+    publisher: str = Field('', max_length=300)
+    isbn: str = Field('', max_length=20)
+    doi: str = Field('', max_length=200)
+    url: str = Field('', max_length=2000)
 
 
 class KernelIn(BaseModel):
@@ -180,6 +205,69 @@ def create_app(config: Config, service: SourceService | None = None, pool: Kerne
     def summarise(slug: str):
         existing(slug)
         return jobs.submit('summarise', lambda job: sources.resummarise(job, slug)).public()
+
+    @app.get('/sources/{slug}/outline')
+    def source_outline(slug: str):
+        """The work's own contents, its page count for a PDF, and the parts it has."""
+        src = existing(slug)
+        try:
+            entries = [e.public() for e in outline(src)]
+        except Exception as e:  # noqa: BLE001 - a damaged file still lets you add pages or passages
+            entries, error = [], f'Could not read the contents: {e}'
+        else:
+            error = ''
+        path = original(src)
+        out = {'slug': slug, 'title': src.meta.get('title', slug), 'kind': src.meta.get('kind'),
+               'note': sources.store.rel(src.note), 'entries': entries, 'error': error,
+               'parts': [{'title': p.meta.get('title', p.slug), 'note': sources.store.rel(p.note),
+                          **{k: p.meta[k] for k in ('pages', 'ref', 'at', 'kind') if p.meta.get(k)}}
+                         for p in sources.parts.all(src)]}
+        if src.meta.get('kind') == 'pdf' and path:
+            out['pages'] = page_count(path)
+        return out
+
+    @app.post('/sources/{slug}/parts', status_code=202)
+    def add_parts(slug: str, body: PartsIn):
+        existing(slug)
+        specs = [Spec(p.title, p.pages, p.ref, p.text, p.at) for p in body.parts]
+        for s in specs:
+            if not (s.text.strip() or s.pages or s.ref):
+                raise HTTPException(400, 'Each part needs a section, a page range or a passage.')
+        return jobs.submit('add-parts', lambda job: sources.add_parts(job, slug, specs)).public()
+
+    @app.post('/sources/{slug}/parts/{part}/summarise', status_code=202)
+    def summarise_part(slug: str, part: str):
+        src = existing(slug)
+        try:
+            p = sources.parts.get(src, part)
+        except KeyError:
+            raise HTTPException(404, 'no such part') from None
+        if p.meta.get('kind') == 'passage':
+            raise HTTPException(400, 'Passages are quoted whole, so they have no summary.')
+        return jobs.submit('summarise', lambda job: sources.resummarise_part(job, slug, part)).public()
+
+    @app.post('/works')
+    def add_work(body: WorkIn):
+        try:
+            src = sources.add_work(body.model_dump())
+        except PartError as e:
+            raise HTTPException(400, str(e)) from None
+        return {'slug': src.slug, 'note': sources.store.rel(src.note)}
+
+    @app.get('/lookup')
+    def look_up(isbn: str = '', doi: str = ''):
+        try:
+            if isbn:
+                return lookup.by_isbn(isbn)
+            if doi:
+                return lookup.by_doi(doi)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        except lookup.NotFound as e:
+            raise HTTPException(404, str(e)) from None
+        except OSError as e:
+            raise HTTPException(502, f'The lookup failed: {e}') from None
+        raise HTTPException(400, 'Give an ISBN or a DOI.')
 
     @app.get('/kernels')
     def list_kernels():

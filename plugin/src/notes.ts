@@ -6,6 +6,18 @@ export function slugFromNotePath(path: string): string | null {
 	return m && m[2] !== 'content' ? m[1] : null;
 }
 
+/** `Sources/<work>/parts/<part>/<Title>.md` → [work, part]. Check `type: part` too. */
+export function partFromNotePath(path: string): [string, string] | null {
+	const m = /^Sources\/([^/]+)\/parts\/([^/]+)\/([^/]+)\.md$/.exec(path);
+	return m && m[3] !== 'content' ? [m[1], m[2]] : null;
+}
+
+/** The source folder any file is in: its note, its original, its text, or one of its parts. */
+export function workSlugFromPath(path: string): string | null {
+	const m = /^Sources\/([^/]+)\/./.exec(path);
+	return m ? m[1] : null;
+}
+
 const SNAPSHOT_CSP =
 	"default-src 'none'; img-src data:; media-src data:; font-src data:; style-src 'unsafe-inline' data:";
 

@@ -2,7 +2,7 @@
 
 export interface Job {
 	id: string;
-	action: 'add-file' | 'add-url' | 'add-video' | 'recapture' | 'summarise' | 'rebuild-graph';
+	action: 'add-file' | 'add-url' | 'add-video' | 'add-parts' | 'recapture' | 'summarise' | 'rebuild-graph';
 	state: 'queued' | 'working' | 'done' | 'error';
 	step: string;
 	note: string | null;
@@ -12,7 +12,7 @@ export interface Job {
 	error: string;
 }
 
-export const FILE_TYPES = ['pdf', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'md', 'txt'];
+export const FILE_TYPES = ['pdf', 'epub', 'docx', 'xlsx', 'pptx', 'html', 'htm', 'md', 'txt'];
 /** Video and audio: transcribed, then summarised like any source. */
 export const MEDIA_TYPES = ['mp4', 'webm', 'mov', 'mkv', 'm4v', 'ogv', 'mp3', 'm4a', 'wav', 'ogg', 'opus', 'flac'];
 
@@ -55,7 +55,7 @@ export function outcome(label: string, job: Job): { text: string; ok: boolean } 
 	if (job.unchanged && job.action === 'rebuild-graph') return { text: `${label} are up to date. Nothing changed since the last build.`, ok: true };
 	if (job.unchanged) return { text: `${label} hasn't changed since the last capture.`, ok: true };
 	if (job.warning) return { text: `${label}: ${job.warning}`, ok: false };
-	const done = { 'add-file': 'added', 'add-url': 'saved', 'add-video': 'added', recapture: 'captured again', summarise: 'summarised', 'rebuild-graph': 'rebuilt' };
+	const done = { 'add-file': 'added', 'add-url': 'saved', 'add-video': 'added', 'add-parts': 'added', recapture: 'captured again', summarise: 'summarised', 'rebuild-graph': 'rebuilt' };
 	return { text: `${label} ${done[job.action]}.`, ok: true };
 }
 

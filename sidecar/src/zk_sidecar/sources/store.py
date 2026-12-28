@@ -132,6 +132,15 @@ class SourceStore:
         src.note.write_text(join_frontmatter(src.meta, body), encoding='utf-8')
         return src
 
+    def write_note(self, src: Source, meta: dict, body: str, before: str) -> None:
+        """Replace a note read as `before`. Refuses if it changed since, so an edit is never lost."""
+        if src.note.read_text(encoding='utf-8') != before:
+            raise RuntimeError(f'{self.rel(src.note)} changed while it was being updated. Try again.')
+        tmp = src.note.with_suffix('.md.zk-tmp')
+        tmp.write_text(join_frontmatter(meta, body), encoding='utf-8')
+        os.replace(tmp, src.note)
+        src.meta = meta
+
     def update(self, src: Source, meta: dict | None = None, summary: str | None = None) -> bool:
         """Change frontmatter keys and the summary. Other keys and all other text stay as they are.
 

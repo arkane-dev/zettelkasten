@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS, ZkSettings, mergeSettings, sidecarEnv } from './setti
 import { Sidecar, SidecarState } from './sidecar';
 import { registerReaders } from './readers';
 import { AddSourceModal, Ingest } from './ingest';
+import { WorkModal, registerParts } from './parts';
 import { isSourceFile } from './jobs';
 import { CodeRunner } from './codeblocks';
 import { NOTEBOOK_VIEW, NotebookView, createNotebook } from './notebook';
@@ -67,7 +68,8 @@ export default class Zettelkasten extends Plugin {
 
 		registerReaders(this);
 		this.ingest = new Ingest(this);
-		const addSource = () => new AddSourceModal(this.app, this.ingest).open();
+		const addSource = () => new AddSourceModal(this.app, this.ingest, () => new WorkModal(this).open()).open();
+		registerParts(this);
 		this.ribbon(this.addRibbonIcon('book-plus', 'Add a source', addSource));
 		this.addCommand({ id: 'add-source', name: 'Add a source', callback: addSource });
 		this.addCommand({
@@ -84,9 +86,14 @@ export default class Zettelkasten extends Plugin {
 			id: 'summarise',
 			name: 'Summarise this source again',
 			checkCallback: (checking) => {
-				const slug = this.ingest.sourceSlug(this.app.workspace.getActiveFile());
-				if (!slug) return false;
-				if (!checking) this.ingest.summarise(slug);
+				const file = this.app.workspace.getActiveFile();
+				const slug = this.ingest.sourceSlug(file);
+				const part = slug ? null : this.ingest.partOf(file);
+				if (!slug && !part) return false;
+				if (!checking) {
+					if (slug) this.ingest.summarise(slug);
+					else this.ingest.summarisePart(...part!);
+				}
 				return true;
 			}
 		});

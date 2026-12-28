@@ -3,7 +3,7 @@
 import { App, FileSystemAdapter, Modal, Notice, Setting, TFile } from 'obsidian';
 import type Zettelkasten from './main';
 import { FILE_TYPES, MEDIA_TYPES, Job, follow, isMediaFile, isSourceFile, isVideoLink, outcome, progress } from './jobs';
-import { slugFromNotePath } from './notes';
+import { partFromNotePath, slugFromNotePath } from './notes';
 
 export interface Upload {
 	name: string;
@@ -72,6 +72,18 @@ export class Ingest {
 		this.run(slug, () => this.plugin.sidecar.post<Job>(`/sources/${encodeURIComponent(slug)}/summarise`), false);
 	}
 
+	summarisePart(work: string, part: string) {
+		this.run(part, () => this.plugin.sidecar.post<Job>(`/sources/${encodeURIComponent(work)}/parts/${encodeURIComponent(part)}/summarise`), false);
+	}
+
+	/** [work, part] for a chapter or page-range part's note. Passages have no summary. */
+	partOf(file: TFile | null): [string, string] | null {
+		if (!file) return null;
+		const ids = partFromNotePath(file.path);
+		const fm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+		return ids && fm?.type === 'part' && fm?.kind !== 'passage' ? ids : null;
+	}
+
 	/** The source slug of a note, if it's a source note. */
 	sourceSlug(file: TFile | null): string | null {
 		if (!file) return null;
@@ -84,7 +96,7 @@ export class Ingest {
 		return !!this.sourceSlug(file) && this.app.metadataCache.getFileCache(file!)?.frontmatter?.kind === 'web';
 	}
 
-	private async run(label: string, start: () => Promise<Job>, openNote: boolean) {
+	async run(label: string, start: () => Promise<Job>, openNote: boolean) {
 		const notice = new Notice(`${label}: starting…`, 0);
 		try {
 			const job = await follow(await start(), {
@@ -102,7 +114,7 @@ export class Ingest {
 	}
 
 	/** Open a note the sidecar just wrote. Obsidian may not have seen the file yet, so wait a moment for it. */
-	private async open(path: string) {
+	async open(path: string) {
 		for (let i = 0; i < 40; i++) {
 			const file = this.app.vault.getFileByPath(path);
 			if (file) {
@@ -118,7 +130,7 @@ export class AddSourceModal extends Modal {
 	private url = '';
 	private video = '';
 
-	constructor(app: App, private ingest: Ingest) {
+	constructor(app: App, private ingest: Ingest, private onWork?: () => void) {
 		super(app);
 	}
 
@@ -162,6 +174,18 @@ export class AddSourceModal extends Modal {
 			.setName('Files')
 			.setDesc(`${FILE_TYPES.map((t) => t.toUpperCase()).join(', ')}. Video and audio: ${MEDIA_TYPES.map((t) => t.toUpperCase()).join(', ')}.`)
 			.addButton((b) => b.setButtonText('Choose files…').onClick(() => picker.click()));
+
+		if (this.onWork) {
+			new Setting(contentEl)
+				.setName('A work without a file')
+				.setDesc('A print book, say. Add it by its details, then add passages from it.')
+				.addButton((b) =>
+					b.setButtonText('Add by details…').onClick(() => {
+						this.close();
+						this.onWork!();
+					})
+				);
+		}
 
 		const drop = contentEl.createDiv({ cls: 'zk-drop', text: 'Or drop files here' });
 		drop.addEventListener('dragover', (e) => {

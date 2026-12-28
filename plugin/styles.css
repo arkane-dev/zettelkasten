@@ -312,3 +312,46 @@ pre.zk-out {
 		max-height: 40vh;
 	}
 }
+
+/* Parts of a work */
+.zk-parts h3 {
+	margin: var(--size-4-4) 0 var(--size-4-2);
+	font-size: var(--font-ui-medium);
+}
+.zk-parts-controls {
+	display: flex;
+	gap: var(--size-4-3);
+	align-items: center;
+	margin-bottom: var(--size-4-2);
+}
+.zk-parts-controls input[type='search'] {
+	flex: 1;
+}
+.zk-parts-list {
+	max-height: 18rem;
+	overflow-y: auto;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-s);
+	padding: var(--size-4-1) var(--size-4-2);
+	margin-bottom: var(--size-4-2);
+}
+.zk-parts-row {
+	display: flex;
+	gap: var(--size-4-2);
+	align-items: baseline;
+	padding: var(--size-2-2) 0 var(--size-2-2) calc(var(--zk-level, 0) * 1.25rem);
+}
+.zk-parts-row input {
+	flex: none;
+}
+.zk-parts-title {
+	flex: 1;
+	min-width: 0;
+}
+.zk-parts-text {
+	width: 100%;
+	min-height: 6rem;
+}
+.zk-parts-existing {
+	margin-bottom: var(--size-4-2);
+}

@@ -6,7 +6,7 @@ Choices from the Phase 0 spike (spike/REPORT.md):
   on 20 arXiv papers, and rejoins words split across lines.
 - PDF pages with no text layer: RapidOCR. "Print to PDF" files draw letters as shapes.
 - Web pages: trafilatura keeps the article and drops menus, shop links and footers.
-- Word, Excel, PowerPoint: MarkItDown.
+- Word, Excel, PowerPoint and EPUB: MarkItDown.
 """
 import re
 from dataclasses import dataclass
@@ -19,6 +19,7 @@ KINDS = {
     '.docx': 'docx',
     '.xlsx': 'xlsx',
     '.pptx': 'pptx',
+    '.epub': 'epub',
     '.html': 'html',
     '.htm': 'html',
     '.md': 'text',
@@ -56,14 +57,15 @@ def clean_pdf_text(text: str) -> str:
     return re.sub(r'\ufffe\s*', '-', text).replace('\x00', '')
 
 
-def _pdf(path: Path) -> Converted:
+def pdf_pages(path: Path, first: int = 1, last: int | None = None) -> tuple[list[str], int]:
+    """The text of pages first to last (1-based, inclusive), and how many needed OCR."""
     import pypdfium2 as pdfium
 
     pages, ocr_pages = [], 0
     doc = pdfium.PdfDocument(path)
     try:
-        title = (doc.get_metadata_dict() or {}).get('Title') or ''
-        for i in range(len(doc)):
+        last = len(doc) if last is None else min(last, len(doc))
+        for i in range(max(first, 1) - 1, last):
             page = doc[i]
             tp = page.get_textpage()
             text = clean_pdf_text(tp.get_text_range())
@@ -78,8 +80,23 @@ def _pdf(path: Path) -> Converted:
             pages.append(text.strip())
     finally:
         doc.close()
-    method = f'pdfium+ocr ({ocr_pages} {"page" if ocr_pages == 1 else "pages"})' if ocr_pages else 'pdfium'
-    return Converted('\n\n'.join(p for p in pages if p), title.strip(), method)
+    return pages, ocr_pages
+
+
+def ocr_method(ocr_pages: int) -> str:
+    return f'pdfium+ocr ({ocr_pages} {"page" if ocr_pages == 1 else "pages"})' if ocr_pages else 'pdfium'
+
+
+def _pdf(path: Path) -> Converted:
+    import pypdfium2 as pdfium
+
+    doc = pdfium.PdfDocument(path)
+    try:
+        title = (doc.get_metadata_dict() or {}).get('Title') or ''
+    finally:
+        doc.close()
+    pages, ocr_pages = pdf_pages(path)
+    return Converted('\n\n'.join(p for p in pages if p), title.strip(), ocr_method(ocr_pages))
 
 
 def _html(path: Path) -> Converted:
@@ -104,7 +121,7 @@ def convert(path: Path) -> Converted:
         return _pdf(path)
     if kind == 'html':
         return _html(path)
-    if kind in ('docx', 'xlsx', 'pptx'):
+    if kind in ('docx', 'xlsx', 'pptx', 'epub'):
         return _office(path)
     if kind == 'text':
         return Converted(path.read_text(errors='replace'), '', 'plain')

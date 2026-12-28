@@ -11,7 +11,9 @@ from ..summarise import Summariser
 from ..text import strip_references
 from .capture import check_url
 from .convert import Converted, convert, kind_of
+from .parts import PartError, PartStore, Spec, part_text, text_sha
 from .store import CONTENT, Source, SourceStore, clean_title
+from . import epub
 from . import video as media
 
 TRANSCRIPT = 'transcript.vtt'
@@ -41,6 +43,7 @@ class SourceService:
         self.whisper_model = whisper_model
         self.whisper_device = whisper_device
         self.ytdlp = ytdlp
+        self.parts = PartStore(store)
 
     # Adding
 
@@ -69,6 +72,8 @@ class SourceService:
             'sha256': digest,
             'converted_with': conv.method,
         }
+        if meta['kind'] == 'epub':
+            meta.update(self._book_details(original))
         self._finish_new(job, slug, folder, meta, conv, self._reader(meta['kind'], original))
 
     def add_url(self, job: Job, url: str) -> None:
@@ -190,6 +195,60 @@ class SourceService:
         self.store.update(src, meta={'duration': round(media.duration({}, cues))})
         self._summarise(job, self.store.get(slug), text)
 
+    # Works and their parts
+
+    def add_work(self, details: dict) -> Source:
+        """A work with no file: a print book, say. Parts are added to it by pasting passages."""
+        title = clean_title(details.get('title') or '')
+        if not title:
+            raise PartError('A work needs a title.')
+        for key in ('isbn', 'doi'):
+            if details.get(key) and (existing := self._find_by(key, details[key])):
+                return existing
+        slug, folder = self.store.new_folder(title)
+        meta = {'type': 'source', 'kind': details.get('kind') or 'book', 'title': title}
+        authors = [a.strip() for a in details.get('authors') or [] if a and a.strip()]
+        if authors:
+            meta['authors'] = authors
+        for key in ('year', 'publisher', 'isbn', 'doi', 'url'):
+            if str(details.get(key) or '').strip():
+                meta[key] = str(details[key]).strip()
+        meta['captured'] = self._today()
+        meta['in_graph'] = False
+        (folder / CONTENT).write_text('', encoding='utf-8')
+        reader = 'No file for this work. Its parts are passages you add: "Add parts of this work".'
+        src = self.store.new_note(slug, folder, meta, reader, '_No file, so no summary. Each chapter part gets its own._')
+        self.parts.update_list(src)
+        return self.store.get(slug)
+
+    def add_parts(self, job: Job, slug: str, specs: list[Spec]) -> None:
+        work = self.store.get(slug)
+        job.note = self.store.rel(work.note)
+        made: list[tuple[Source, str]] = []
+        skipped = 0
+        for i, spec in enumerate(specs, 1):
+            job.step = f'adding part {i} of {len(specs)}'
+            text, meta = part_text(work, spec)
+            if not text.strip():
+                raise PartError(f'No text found for "{spec.title or "that part"}".')
+            if self.parts.find(work, meta, text_sha(text)):
+                skipped += 1
+                continue
+            title = clean_title(spec.title) or _passage_title(text)
+            made.append((self.parts.new(work, title, meta, text, self._today()), text))
+        work = self.store.get(slug)
+        if made and 'in_graph' not in work.meta:
+            self.store.update(work, meta={'in_graph': False})
+        self.parts.update_list(self.store.get(slug))
+        if skipped:
+            job.warning = f'{skipped} {"part was" if skipped == 1 else "parts were"} already there, so not added again.'
+        if not made:
+            return
+        job.note = self.store.rel(made[0][0].note)
+        for part, text in made:
+            if part.meta['kind'] != 'passage':
+                self._summarise(job, part, text)
+
     # Changing
 
     def recapture(self, job: Job, slug: str) -> None:
@@ -219,6 +278,13 @@ class SourceService:
             'converted_with': conv.method,
         }, summary=PENDING)
         self._summarise(job, src, conv.text)
+
+    def resummarise_part(self, job: Job, slug: str, part_slug: str) -> None:
+        part = self.parts.get(self.store.get(slug), part_slug)
+        job.note = self.store.rel(part.note)
+        if part.meta.get('kind') == 'passage':
+            raise PartError('Passages are quoted whole, so they have no summary.')
+        self._summarise(job, part, self._content(part))
 
     def resummarise(self, job: Job, slug: str) -> None:
         src = self.store.get(slug)
@@ -265,7 +331,24 @@ class SourceService:
             return f'{link}\n\n![[{self.store.rel(original)}]]'
         if kind in ('docx', 'xlsx', 'html'):
             return f'{link}\n\n{READER_BLOCK}'
+        if kind == 'epub':
+            return f'{link}\n\nText: [[{self.store.rel(original.parent / CONTENT)}|the whole book as text]]'
         return link
+
+    def _book_details(self, path: Path) -> dict:
+        try:
+            book = epub.read(path)
+        except Exception:  # noqa: BLE001 - a book with odd metadata still gets added
+            return {}
+        out = {'title': clean_title(book.title)} if book.title.strip() else {}
+        for key in ('authors', 'publisher', 'year', 'isbn'):
+            if value := getattr(book, key):
+                out[key] = value
+        return out
+
+    def _find_by(self, key: str, value: str) -> Source | None:
+        want = _norm_id(value)
+        return next((s for s in self.store.all() if _norm_id(str(s.meta.get(key) or '')) == want), None)
 
     def _content(self, src: Source) -> str:
         path = src.folder / CONTENT
@@ -285,3 +368,14 @@ class SourceService:
         root = self.store.vault / '.zk' / 'tmp'
         root.mkdir(parents=True, exist_ok=True)
         return root
+
+
+def _norm_id(value: str) -> str:
+    return value.strip().lower().removeprefix('https://doi.org/').replace('-', '').replace(' ', '')
+
+
+def _passage_title(text: str) -> str:
+    """A title from the passage's first words."""
+    words = text.split()
+    head = ' '.join(words[:8])
+    return clean_title(head + (' …' if len(words) > 8 else '')) or 'Passage'

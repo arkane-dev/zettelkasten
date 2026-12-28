@@ -4,7 +4,8 @@ An Obsidian plugin with a local Python service. It turns files and web pages int
 
 ![The community graph: the top-level groups in a vault of 50 papers, books and recipes, linked where their ideas meet.](docs/images/community-graph.png)
 
-- **Sources:** add a PDF, Word, Excel or PowerPoint file, a web page, or a video. It's saved whole, its text is extracted, and your local model writes a summary. Each source gets a note with a reader and a space for your own notes.
+- **Sources:** add a PDF, EPUB, Word, Excel or PowerPoint file, a web page, or a video. It's saved whole, its text is extracted, and your local model writes a summary. Each source gets a note with a reader and a space for your own notes.
+- **Parts of a work:** make chapters, page ranges or single passages into their own nodes, each linked back to its book. Print books with no file work too.
 - **Code:** code blocks marked `run` run in place through Jupyter kernels, with plots and tables inline. `.ipynb` notebooks open in their own view.
 - **Communities:** GraphRAG-style groups of the ideas across your sources and notes, at two levels. Each group gets a note with a report that links to its sources. Rebuilds keep your notes.
 - **NEONDECK:** a dark Obsidian theme from the same design system as [andrewrkane.com](https://andrewrkane.com). Every colour pair passes WCAG 2.2 AA.
@@ -22,7 +23,7 @@ Version 0.1.1. Tested on Linux with Obsidian 1.14, Ollama and an NVIDIA GPU. mac
 
 ## Privacy
 
-Nothing leaves your machine unless you point it somewhere. Summaries and reports go to the model API in the settings. That's Ollama on your own machine by default. Amazon Bedrock is the other choice. Then the source text goes to AWS in the region you pick. The service listens on 127.0.0.1 only, with a new token each session. Web pages are fetched once, when you save them.
+Nothing leaves your machine unless you point it somewhere. Summaries and reports go to the model API in the settings. That's Ollama on your own machine by default. Amazon Bedrock is the other choice. Then the source text goes to AWS in the region you pick. The service listens on 127.0.0.1 only, with a new token each session. Web pages are fetched once, when you save them. "Look up" on a work sends its ISBN to Open Library or its DOI to Crossref, and nothing else.
 
 ## Install
 
@@ -74,7 +75,7 @@ Claude 4.7 and later go through the Anthropic SDK's Bedrock clients. Every other
 
 ## Sources
 
-Add a PDF, Word, Excel, PowerPoint, HTML, Markdown or text file, or a web page. Use the ribbon, the "Add a source" command, drag and drop, or "Add as a source" on a file in the vault.
+Add a PDF, EPUB, Word, Excel, PowerPoint, HTML, Markdown or text file, or a web page. Use the ribbon, the "Add a source" command, drag and drop, or "Add as a source" on a file in the vault.
 
 ```text
 Sources/<slug>/
@@ -87,8 +88,29 @@ Sources/<slug>/
 - "Capture this web page again" adds a dated snapshot. It never overwrites one, and adds nothing if the text hasn't changed.
 - The summary sits between `<!-- zk:ai -->` markers, and "Summarise this source again" replaces only that. Software never touches `## Notes`.
 - The same file or URL twice opens the source you already have.
-- Text: pypdfium2 for PDFs, with OCR on pages that have no text. trafilatura for web pages. MarkItDown for Office files.
+- Text: pypdfium2 for PDFs, with OCR on pages that have no text. trafilatura for web pages. MarkItDown for Office files and EPUB books. An EPUB's title, authors, publisher, year and ISBN come from the book.
 - Summaries are checked. Each claim is tested against the passages of the source that match it best. A contradicted claim is corrected, and one the source doesn't support is dropped. Reference lists and appendices are cut from papers first. On 18 spike documents this cut problem claims from about 6 per run to 2, judged by a second model (`eval/summary_eval.py`). It adds about 25% to the time a summary takes.
+
+## Parts of a work
+
+A book can be more than one node. Make a chapter, a page range or a single passage into a part. Each part is its own node in the graph and links back to the work.
+
+```text
+Sources/<work>/
+  <Title>.md                 the work's note: details, a list of its parts, your notes
+  parts/<part>/
+    <Part title>.md          the part's note: part_of links to the work
+    content.md               the part's text
+```
+
+- **From the contents:** "Add parts of this work" lists the work's own contents. That's the bookmarks in a PDF, with the page range of each, the table of contents in an EPUB, or the headings in a Word file, web page or text. Tick the ones you want. Long contents start at the top level, with a filter.
+- **A page range:** for a PDF with no bookmarks, or bookmarks that are off. Give the pages and a title.
+- **A passage:** select text in a source, in the PDF view or a note, and run "Make a node from the selection". In the PDF view it records the page. Or paste a passage into the dialog.
+- **Works with no file:** "Add a work without a file", or the button in "Add a source", makes a note for a print book or article from its details. "Look up" fills them in from an ISBN or DOI. Add passages to it by pasting them, with a page.
+- **The whole work in the graph:** `in_graph` on the work's note. Adding the first part turns it off, so the text isn't counted twice. Turn it back on in the note's properties or in the dialog.
+- Chapters and page ranges get their own summary. Passages are quoted whole in their note. "Summarise this source again" works on a chapter part too.
+- The same chapter, page range or passage twice is skipped.
+- Software writes a part's frontmatter, its quote or summary, and the parts list in the work's note. `## Notes` is yours, and what you write there goes into the graph with the part.
 
 ## Videos
 
